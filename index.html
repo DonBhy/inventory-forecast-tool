@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory &amp; Forecast Tool</title>
+<style>
+  :root{--navy:#0B1F3A;--teal:#00A6A6;--bg:#F4F7FA;--card:#fff;--muted:#5A6B7D}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--navy)}
+  header{background:var(--navy);color:#fff;padding:28px 20px} header h1{margin:0 0 6px;font-size:26px} header p{margin:0;color:#C7D5E4;max-width:720px}
+  main{max-width:980px;margin:24px auto;padding:0 16px 40px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:760px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border-radius:14px;padding:20px;box-shadow:0 2px 10px rgba(11,31,58,.08)}
+  label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px} label:first-child{margin-top:0}
+  input,select{width:100%;padding:10px 12px;border:1px solid #CBD6E2;border-radius:8px;font-size:15px}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:9px;background:var(--teal);color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+  .status{font-weight:800;padding:10px 14px;border-radius:9px;text-align:center;margin-bottom:14px}
+  .ok{background:#E2F4F4;color:#006B6B}.soon{background:#FFF3D6;color:#8A5A00}.now{background:#FDE3E3;color:#9B1C1C}
+  table{width:100%;border-collapse:collapse;font-size:15px} td{padding:9px 4px;border-bottom:1px solid #E6EDF3} td:last-child{text-align:right;font-weight:700}
+  footer{max-width:980px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Inventory &amp; Forecast Tool</h1>
+  <p>Reorder point, safety stock, EOQ and a next-month forecast from your own sales history. Built for small distributors and retailers who plan in spreadsheets today.</p>
+</header>
+<main>
+  <section class="card">
+    <label for="history">Monthly demand, oldest first (units)</label>
+    <input id="history" value="420, 455, 390, 510, 545, 500">
+    <div class="hint">Comma-separated, e.g. last 6 months of sales for one product.</div>
+    <label for="stock">Current stock (units)</label>
+    <input id="stock" type="number" value="260" min="0">
+    <label for="lead">Supplier lead time (days)</label>
+    <input id="lead" type="number" value="14" min="1">
+    <label for="service">Service level</label>
+    <select id="service">
+      <option value="1.28">90% — lean</option>
+      <option value="1.65" selected>95% — standard</option>
+      <option value="2.05">98% — careful</option>
+      <option value="2.33">99% — critical items</option>
+    </select>
+    <label for="orderCost">Cost per order (KES)</label>
+    <input id="orderCost" type="number" value="3500" min="1">
+    <label for="holding">Holding cost per unit per year (KES)</label>
+    <input id="holding" type="number" value="180" min="1">
+    <button id="run">Calculate</button>
+  </section>
+  <section class="card">
+    <div id="status" class="status ok">—</div>
+    <table>
+      <tr><td>Average monthly demand</td><td id="avgMonthly">—</td></tr>
+      <tr><td>Forecast next month (3-mo average)</td><td id="forecast">—</td></tr>
+      <tr><td>Forecast next month (weighted)</td><td id="forecastW">—</td></tr>
+      <tr><td>Safety stock</td><td id="safety">—</td></tr>
+      <tr><td>Reorder point</td><td id="rop">—</td></tr>
+      <tr><td>Days of cover at current stock</td><td id="cover">—</td></tr>
+      <tr><td>Economic order quantity (EOQ)</td><td id="eoq">—</td></tr>
+      <tr><td>Orders per year at EOQ</td><td id="orders">—</td></tr>
+    </table>
+    <p class="hint" id="advice"></p>
+  </section>
+</main>
+<footer>Demo with sample numbers. Formulas: reorder point = average daily demand × lead time + safety stock; safety stock = z × σ daily × √lead time; EOQ = √(2 × annual demand × order cost ÷ holding cost).</footer>
+<script src="calc.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString('en-KE');
+function run(){
+  const history = $('history').value.split(',').map(s=>parseFloat(s.trim())).filter(Number.isFinite);
+  try{
+    const r = InventoryCalc.analyse({
+      history,
+      currentStock: parseFloat($('stock').value)||0,
+      leadTimeDays: parseFloat($('lead').value)||1,
+      z: parseFloat($('service').value),
+      orderCost: parseFloat($('orderCost').value)||1,
+      holdingCost: parseFloat($('holding').value)||1
+    });
+    const st = $('status');
+    st.textContent = r.status;
+    st.className = 'status ' + (r.status==='STOCK OK'?'ok':r.status==='REORDER SOON'?'soon':'now');
+    $('avgMonthly').textContent = fmt(r.avgMonthly)+' units';
+    $('forecast').textContent = fmt(r.forecastNext)+' units';
+    $('forecastW').textContent = fmt(r.forecastWeighted)+' units';
+    $('safety').textContent = fmt(r.safetyStock)+' units';
+    $('rop').textContent = fmt(r.reorderPoint)+' units';
+    $('cover').textContent = fmt(r.daysOfCover)+' days';
+    $('eoq').textContent = fmt(r.eoq)+' units';
+    $('orders').textContent = r.ordersPerYear.toFixed(1);
+    $('advice').textContent = r.status==='STOCK OK'
+      ? 'Stock covers the lead time with room to spare. Reorder when stock falls to '+fmt(r.reorderPoint)+' units.'
+      : 'Order about '+fmt(r.eoq)+' units now — current stock will not comfortably cover the '+$('lead').value+'-day lead time.';
+  }catch(e){ $('status').textContent = e.message; $('status').className='status now'; }
+}
+$('run').addEventListener('click', run);
+run();
+</script>
+</body>
+</html>
